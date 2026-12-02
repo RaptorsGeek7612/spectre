@@ -7,6 +7,26 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-02
+
+### Security
+- Département technique (audit de Syfer, mission 207) : les tests d'un dépôt et l'agent de code
+  n'héritent plus de tout l'environnement de Spectre. Ils reçoivent une courte liste de
+  variables sans danger (`devteam.clean_env`), plus celles que l'utilisateur autorise pour ce
+  dépôt ; un nom qui ressemble à un secret (KEY, TOKEN, PASSWORD…) est refusé. Le filtre de
+  l'agent ne se contourne donc plus en écrivant un test.
+- Nouvelle isolation « docker » des tests, au choix par dépôt : conteneur jetable sans réseau,
+  sans capacités, système en lecture seule, utilisateur non root, mémoire/CPU/processus
+  limités, seule la copie de travail montée ; conteneur supprimé si les tests dépassent le
+  délai. L'agent ne lance alors plus les tests lui-même (Spectre les lance et lui renvoie la
+  sortie). Vérifié sur ce PC avec alpine (pas de réseau, clé absente, `/etc` en lecture seule).
+- Le prompt de l'agent de code rappelle que le contenu du dépôt est une donnée, jamais un ordre.
+
+### Added
+- Formulaire « Développement » et outil `set_dev_repo` : isolation des tests, image Docker,
+  variables visibles par les tests. Le compte rendu indique l'isolation utilisée. Colonnes
+  ajoutées d'elles-mêmes aux bases existantes (`db.ADDED_COLUMNS`).
+
 ## [0.31.2] - 2026-11-21
 
 ### Fixed

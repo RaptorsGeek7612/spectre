@@ -627,6 +627,9 @@ class AssistantService:
             str(repo),
             str(data.get("test_command", "")),
             str(data.get("base_branch", "")),
+            str(data.get("sandbox", "") or "local"),
+            str(data.get("docker_image", "")),
+            str(data.get("env_allow", "")),
         )
         self.gate.record("set_dev_repo", setup, Level.CRITICAL, "dev_config", "user", "")
         return setup
