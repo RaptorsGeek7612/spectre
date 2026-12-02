@@ -428,9 +428,11 @@ async function loadDev() {
   const form = $("#dev-config");
   if (data.config && !form.dataset.filled) {
     form.elements.path.value = data.config.repo_path; form.elements.test_command.value = data.config.test_command; form.elements.base_branch.value = data.config.base_branch;
+    form.elements.sandbox.value = data.config.sandbox || "local"; form.elements.docker_image.value = data.config.docker_image || ""; form.elements.env_allow.value = data.config.env_allow || "";
     form.dataset.filled = "1";
   }
-  $("#dev-config-state").textContent = data.config ? `Dépôt : ${data.config.repo_path} · base ${data.config.base_branch} · tests : ${data.config.test_command}` : "Aucun dépôt configuré pour cette entreprise.";
+  const where = (c) => c.sandbox === "docker" ? `conteneur ${c.docker_image} sans réseau` : "sur ce PC, sans secrets";
+  $("#dev-config-state").textContent = data.config ? `Dépôt : ${data.config.repo_path} · base ${data.config.base_branch} · tests : ${data.config.test_command} (${where(data.config)})` : "Aucun dépôt configuré pour cette entreprise.";
   $("#dev-form").hidden = !data.config;
   const act = (j, action, question) => async () => {
     if (question && !confirm(question)) return;

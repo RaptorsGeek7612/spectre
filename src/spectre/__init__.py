@@ -27,7 +27,7 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__version__ = "0.31.2"
+__version__ = "0.32.0"
 
 __all__ = [
     "AgentRefusalError",

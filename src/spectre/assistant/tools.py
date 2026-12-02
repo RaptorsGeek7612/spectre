@@ -1144,19 +1144,26 @@ def _dev_call(action: Callable[[Any], str]) -> str:
 
 
 def _set_dev_repo(
-    ctx: ActionContext, company: str, path: str, test_command: str, base_branch: str = ""
+    ctx: ActionContext,
+    company: str,
+    path: str,
+    test_command: str,
+    base_branch: str = "",
+    sandbox: str = "local",
+    docker_image: str = "",
+    env_allow: str = "",
 ) -> str:
-    from spectre.assistant.devteam import DevTeam
+    from spectre.assistant.devteam import DevTeam, isolation
 
     def run(_: Any) -> str:
         found = Companies(ctx.db).get(company)
         repo = actions.resolve_path(ctx, path)
         setup = DevTeam(ctx.db, ctx.root).configure(
-            found["id"], str(repo), test_command, base_branch
+            found["id"], str(repo), test_command, base_branch, sandbox, docker_image, env_allow
         )
         return (
             f"dépôt de {found['name']} : {setup['repo_path']} (branche {setup['base_branch']}, "
-            f"tests : {setup['test_command']})"
+            f"tests : {setup['test_command']}, {isolation(setup)})"
         )
 
     return _dev_call(run)
@@ -1585,7 +1592,11 @@ TOOLS: dict[str, Tool] = {
             "set_dev_repo",
             "Configurer le dépôt de code d'une entreprise pour le département technique : path "
             "(un dépôt git sur ce PC), test_command (ce qui lance les tests), base_branch "
-            "(facultatif). Demande la validation de l'utilisateur.",
+            "(facultatif), sandbox (« local » = environnement filtré sans secrets, par défaut ; "
+            "« docker » = conteneur sans réseau, le plus sûr, avec docker_image où les "
+            "dépendances sont déjà installées), env_allow (facultatif : noms de variables "
+            "d'environnement non secrètes que les tests peuvent voir). Demande la validation "
+            "de l'utilisateur.",
             Level.CRITICAL,
             "dev_config",
             _set_dev_repo,

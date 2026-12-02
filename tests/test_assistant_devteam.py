@@ -14,7 +14,16 @@ from spectre.assistant import tools
 from spectre.assistant.company import Companies
 from spectre.assistant.config import AssistantConfig
 from spectre.assistant.db import Database
-from spectre.assistant.devteam import DevError, DevTeam, report, slug, split_command
+from spectre.assistant.devteam import (
+    DevError,
+    DevTeam,
+    clean_env,
+    isolation,
+    parse_env_allow,
+    report,
+    slug,
+    split_command,
+)
 from spectre.assistant.governance import Gate
 from spectre.assistant.missions import MissionEngine
 from spectre.assistant.service import AssistantService
@@ -184,7 +193,7 @@ def test_tests_and_agent_problems(tmp_path: Path, repo: Path) -> None:
         "n'a pas pu travailler" in done["notes"] and "impossible de lancer" in done["test_output"]
     )
     slow = lambda cmd, **kw: (_ for _ in ()).throw(subprocess.TimeoutExpired(cmd, 1))  # noqa: E731
-    assert DevTeam(db, root, slow).run_tests(done, "x") == (
+    assert DevTeam(db, root, slow).run_tests(done, {"test_command": "x"}) == (
         False,
         "tests trop longs (plus de 15 min)",
     )
@@ -282,3 +291,123 @@ def test_dev_api(
         {"path": str(repo.parent / "nope"), "test_command": "x"},
     )
     assert status == 400
+
+
+def test_tests_never_see_secrets(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit Syfer (mission 207): tests and the coding agent no longer inherit Spectre's env."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
+    monkeypatch.setenv("SPECTRE_WEBUI_PASSWORD", "pw")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp")
+    monkeypatch.setenv("NODE_ENV", "test")
+    env = clean_env(["NODE_ENV"])
+    assert "PATH" in {k.upper() for k in env} and env["NODE_ENV"] == "test"
+    assert not {"ANTHROPIC_API_KEY", "SPECTRE_WEBUI_PASSWORD", "GITHUB_TOKEN"} & set(env)
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert parse_env_allow("NODE_ENV, CI ;NODE_ENV") == ["NODE_ENV", "CI"]
+    for bad, error in [
+        ("GITHUB_TOKEN", "ressemble à un secret"),
+        ("db_password", "ressemble à un secret"),
+        ("1BAD", "pas un nom"),
+        (" ".join(f"V{i}" for i in range(31)), "30 variables"),
+    ]:
+        with pytest.raises(DevError, match=error):
+            parse_env_allow(bad)
+    seen: dict[str, dict[str, str]] = {}
+
+    def spy(cmd: list[str], **kwargs: Any) -> Any:
+        if cmd[0] == "claude":
+            seen["agent"] = kwargs["env"]
+            Path(kwargs["cwd"], "feature.txt").write_text("ok", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"result": "ok"}), "")
+        if cmd[0] == sys.executable:
+            seen["tests"] = kwargs["env"]
+        return subprocess.run(cmd, **kwargs)
+
+    root = tmp_path / "a"
+    db = Database(root / "spectre.db")
+    cid = Companies(db).create("Acme")["id"]
+    devteam = DevTeam(db, root, spy)
+    setup = devteam.configure(cid, str(repo), f"{sys.executable} check.py", env_allow="NODE_ENV")
+    assert setup["sandbox"] == "local" and setup["env_allow"] == "NODE_ENV"
+    job, _ = devteam.request(cid, "Ajouter le fichier de fonctionnalité")
+    text = devteam.work(job["id"], "sonnet", AssistantConfig(), "Acme")
+    assert devteam.job(job["id"])["status"] == "ready"
+    for env in (seen["agent"], seen["tests"]):
+        assert "sk-secret" not in env.values() and "ghp" not in env.values()
+        assert env["NODE_ENV"] == "test"
+    assert "environnement filtré sans secrets (variables de base + NODE_ENV)" in text
+
+
+def test_docker_isolation(tmp_path: Path, repo: Path) -> None:
+    root = tmp_path / "a"
+    db = Database(root / "spectre.db")
+    cid = Companies(db).create("Acme")["id"]
+    calls: list[list[str]] = []
+
+    def fake(cmd: list[str], **kwargs: Any) -> Any:
+        calls.append(cmd)
+        if cmd[0] == "claude":
+            Path(kwargs["cwd"], "feature.txt").write_text("ok", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"result": "ok"}), "")
+        if "run" in cmd[1:2]:
+            return subprocess.CompletedProcess(cmd, 0, "1 passed", "")
+        return subprocess.run(cmd, **kwargs)
+
+    devteam = DevTeam(db, root, fake)
+    for image in ("", "--privileged", "Bad Image"):
+        with pytest.raises(DevError, match="image Docker"):
+            devteam.configure(cid, str(repo), "pytest -q", sandbox="docker", docker_image=image)
+    with pytest.raises(DevError, match="local » ou « docker"):
+        devteam.configure(cid, str(repo), "pytest -q", sandbox="vm")
+    setup = devteam.configure(
+        cid, str(repo), "pytest -q", sandbox="docker", docker_image="python:3.12-slim",
+        env_allow="CI",
+    )  # fmt: skip
+    job, _ = devteam.request(cid, "Ajouter le fichier de fonctionnalité")
+    text = devteam.work(job["id"], "sonnet", AssistantConfig(), "Acme")
+    run = next(c for c in calls if c[1:2] == ["run"])
+    for flag in (["--network", "none"], ["--cap-drop", "ALL"], ["-e", "CI"]):
+        assert any(run[i : i + 2] == flag for i in range(len(run)))
+    assert "--read-only" in run and run[-3:] == ["python:3.12-slim", "pytest", "-q"]
+    claude = next(c for c in calls if c[0] == "claude")
+    assert "Bash(pytest -q)" not in claude  # the agent cannot run code outside the container
+    assert "Tu ne lances pas les tests" in claude[claude.index("--system-prompt") + 1]
+    assert devteam.job(job["id"])["status"] == "ready"
+    assert "conteneur Docker `python:3.12-slim` sans réseau" in text
+    # timeout: the container is removed; docker missing or failing: a clear message
+    done = devteam.job(job["id"])
+
+    def slow(cmd: list[str], **kwargs: Any) -> Any:
+        calls.append(cmd)
+        if cmd[1:2] == ["run"]:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    calls.clear()
+    assert not DevTeam(db, root, slow).run_tests(done, setup)[0]
+    assert calls[-1] == ["docker", "rm", "-f", f"spectre-dev-tests-{done['id']}"]
+    missing = lambda cmd, **kw: (_ for _ in ()).throw(OSError("absent"))  # noqa: E731
+    assert "Docker est-il" in DevTeam(db, root, missing).run_tests(done, setup)[1]
+    engine_off = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 125, "", "daemon")  # noqa: E731
+    assert DevTeam(db, root, engine_off).run_tests(done, setup)[1].startswith("Docker n'a pas")
+    assert isolation({"sandbox": "local"}).startswith("sur ce PC")
+
+
+def test_old_database_gets_new_columns(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute(
+        "CREATE TABLE dev_config (company_id INTEGER PRIMARY KEY, repo_path TEXT NOT NULL, "
+        "test_command TEXT NOT NULL, base_branch TEXT NOT NULL)"
+    )
+    old.execute("INSERT INTO dev_config VALUES (1, 'r', 't', 'main')")
+    old.commit()
+    old.close()
+    db = Database(path)
+    row = db.one("SELECT * FROM dev_config")
+    assert row is not None and row["sandbox"] == "local" and row["env_allow"] == ""
+    db.close()

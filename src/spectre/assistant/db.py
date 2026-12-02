@@ -173,7 +173,8 @@ CREATE TABLE IF NOT EXISTS meetings (
 );
 CREATE TABLE IF NOT EXISTS dev_config (
   company_id INTEGER PRIMARY KEY, repo_path TEXT NOT NULL, test_command TEXT NOT NULL,
-  base_branch TEXT NOT NULL
+  base_branch TEXT NOT NULL, sandbox TEXT NOT NULL DEFAULT 'local',
+  docker_image TEXT NOT NULL DEFAULT '', env_allow TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS dev_jobs (
   id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL,
@@ -219,6 +220,13 @@ CREATE TABLE IF NOT EXISTS lessons (
 );
 """
 
+# (table, column, declaration) of columns added to existing databases
+ADDED_COLUMNS = (
+    ("dev_config", "sandbox", "TEXT NOT NULL DEFAULT 'local'"),
+    ("dev_config", "docker_image", "TEXT NOT NULL DEFAULT ''"),
+    ("dev_config", "env_allow", "TEXT NOT NULL DEFAULT ''"),
+)
+
 
 def now_iso() -> str:
     """Current UTC time, ISO 8601 with seconds."""
@@ -237,8 +245,16 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        self._add_columns()
         self._index_events()
         self._conn.commit()
+
+    def _add_columns(self) -> None:
+        """Columns added after a table was first created (CREATE IF NOT EXISTS skips them)."""
+        for table, column, decl in ADDED_COLUMNS:
+            have = {row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+            if column not in have:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
     def _index_events(self) -> None:
         """Index the conversations written before the search existed (once)."""
