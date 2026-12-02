@@ -445,7 +445,7 @@ wheels = [
 
 [[package]]
 name = "ccxt"
-version = "4.5.91"
+version = "4.5.94"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohappyeyeballs" },
@@ -472,9 +472,9 @@ dependencies = [
     { name = "yarl" },
     { name = "zlib-ng" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f7/fd/15244562d712e41a225c90b32a63586e94ac38ca739ad0773b964c8095f0/ccxt-4.5.91.tar.gz", hash = "sha256:643209f01d9dcb4a720b2ec321b73a89ca4b0530e3c3ee70aed6cacb26f13a20", size = 6445049, upload-time = "2026-10-29T15:24:22.858Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/ae/401555c53a9f2dadf0802de572c9b9ddc3e0a14c90cd855541b7c38f5cda/ccxt-4.5.94.tar.gz", hash = "sha256:fbf9658309682d762387dd13c0dd1b28e233b992c54c93b22b766e40e84406bb", size = 6579304, upload-time = "2026-11-23T15:24:09.613Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7c/66/88dcd02ecb7321b02a21e38ba92254fde197c0aa14f44029b7503924c7ee/ccxt-4.5.91-py3-none-any.whl", hash = "sha256:883d36142f3921a7383b413851915a2ea6e55ff3dce7e1a8af3856c7a5fa6b72", size = 6825458, upload-time = "2026-10-29T15:24:19.425Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/28/1286cddb06b3b3e6ce355faa953ae977c93dae8d3e9106b5b71838b29747/ccxt-4.5.94-py3-none-any.whl", hash = "sha256:73ed618e1f81d5c338e985d4f14b9edf5f332148ed9d45e6181978dac66a1e17", size = 6961403, upload-time = "2026-11-23T15:24:07.596Z" },
 ]
 
 [[package]]
@@ -3453,7 +3453,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "astropy", marker = "extra == 'science'", specifier = ">=6.0" },
-    { name = "ccxt", marker = "extra == 'markets'", specifier = ">=4.0" },
+    { name = "ccxt", marker = "extra == 'markets'", specifier = ">=4.5.94" },
     { name = "cryptography", specifier = ">=43" },
     { name = "faster-whisper", marker = "extra == 'voice'", specifier = ">=1.2" },
     { name = "holidays", marker = "extra == 'administration'", specifier = ">=0.107" },
